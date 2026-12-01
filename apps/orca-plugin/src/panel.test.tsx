@@ -120,6 +120,32 @@ test("switches a parameter off and on with its toggle, keeping the row", async (
   await view.unmount();
 });
 
+test("switches between the tree and the collection picker, and remembers the choice", async () => {
+  const host = mockHost({ requests: { "workspace.load": () => SNAPSHOT } });
+  const view = await mount(panel, { host });
+  assert.ok(view.find({ label: "Saved requests", type: "Tree" }));
+
+  await view.press({ label: "Browse by collection" });
+  assert.equal(view.find({ type: "Tree" }), null);
+  const listed = view.findAll({ type: "ListItem" });
+  assert.deepEqual(
+    listed.map((row) => row.props.title),
+    ["List orders", "Create order"],
+  );
+  await view.press(listed[0]!);
+  assert.equal(view.valueOf({ label: "URL" }), "{{base}}/orders?limit=20");
+  assert.equal(view.persisted.plugin?.requestView, "collections");
+  await view.unmount();
+
+  // The next panel run opens on the collection picker.
+  const again = await mount(panel, { host, persisted: { plugin: { requestView: "collections" } } });
+  assert.equal(again.find({ type: "Tree" }), null);
+  await again.press({ label: "Show as a tree" });
+  assert.ok(again.find({ type: "Tree" }));
+  assert.deepEqual(again.errors, []);
+  await again.unmount();
+});
+
 test("saves a request from a pasted cURL command and opens it", async () => {
   const created: unknown[] = [];
   const host = mockHost({

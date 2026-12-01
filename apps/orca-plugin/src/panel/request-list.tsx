@@ -1,8 +1,22 @@
-// The saved requests as Orca's Tree, or, where this Orca cannot draw a Tree, as a collection
-// picker and a List of that collection's requests. Orca 1.4.248 draws "Tree is not available in
-// this version of Orca" in its place, although the plugin typings date Tree to 1.4.247, so the
-// panel asks `ui.has` instead of trusting `minimumOrca`.
-import { atom, Box, List, ListItem, read, Select, set, Stack, Text, Tree, ui } from "orca";
+// The saved requests as Orca's Tree, or as a collection picker and a List of that collection's
+// requests. Orca 1.4.248 draws "Tree is not available in this version of Orca" in place of a Tree
+// while still answering `ui.has("Tree")` with true (as 1.4.284 does, which draws it), and both
+// report `ui.catalog` 4. Nothing tells them apart, so a header button switches the view and the
+// choice is kept per machine.
+import {
+  atom,
+  Box,
+  IconButton,
+  List,
+  ListItem,
+  read,
+  Select,
+  set,
+  Stack,
+  Text,
+  Tree,
+  ui,
+} from "orca";
 import type { RequestTreeItem, WorkspaceSnapshot } from "../protocol";
 import { selectedKey } from "./state";
 
@@ -12,6 +26,14 @@ const LABEL = "Saved requests";
 export const listedCollection = atom<string | null>("listedCollection", null, {
   persist: "plugin",
 });
+
+export type RequestView = "tree" | "collections";
+
+/** The view picked with the header button; until then, the Tree wherever Orca claims to draw it. */
+export const pickedView = atom<RequestView | null>("requestView", null, { persist: "plugin" });
+
+export const requestView = (): RequestView =>
+  read(pickedView) ?? (ui.has("Tree") ? "tree" : "collections");
 
 export interface ListedRequest {
   readonly key: string;
@@ -113,5 +135,24 @@ function requestTree(snapshot: WorkspaceSnapshot, expanded: readonly string[]) {
 }
 
 export function savedRequests(snapshot: WorkspaceSnapshot, expanded: readonly string[]) {
-  return ui.has("Tree") ? requestTree(snapshot, expanded) : requestList(snapshot);
+  return requestView() === "tree" ? requestTree(snapshot, expanded) : requestList(snapshot);
+}
+
+/** The header button that switches between the Tree and the collection picker. */
+export function requestViewButton() {
+  const tree = requestView() === "tree";
+  return (
+    <IconButton
+      icon={tree ? "layers" : "branch"}
+      label={tree ? "Browse by collection" : "Show as a tree"}
+      tooltip={
+        tree
+          ? "Browse by collection (use this if the tree doesn't show)"
+          : "Show saved requests as a tree"
+      }
+      variant="ghost"
+      size="sm"
+      onPress={() => set(pickedView, tree ? "collections" : "tree")}
+    />
+  );
 }

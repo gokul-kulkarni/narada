@@ -21,7 +21,7 @@ import type { EnvironmentSummary, WorkspaceSnapshot } from "./protocol";
 import { composer, openComposer } from "./panel/composer";
 import { newRequestForm } from "./panel/new-request";
 import { requestEditor } from "./panel/request-editor";
-import { savedRequests } from "./panel/request-list";
+import { requestViewButton, savedRequests } from "./panel/request-list";
 import { responseView } from "./panel/response-view";
 import {
   environmentId,
@@ -179,6 +179,7 @@ export default function Panel() {
       <Row justify="between" align="center">
         <Heading level={2}>Narada</Heading>
         <Row gap="xs" align="center">
+          {state.kind === "ready" && state.snapshot.tree.length > 0 ? requestViewButton() : null}
           {state.kind === "ready" ? newRequestButton(state.snapshot) : null}
           <IconButton
             icon="refresh"
