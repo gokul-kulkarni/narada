@@ -1,11 +1,17 @@
-// The saved requests as Orca's Tree, or as a flat List where this Orca cannot draw a Tree. Orca
-// 1.4.248 draws "Tree is not available in this version of Orca" in its place, although the plugin
-// typings date Tree to 1.4.247, so the panel asks `ui.has` instead of trusting `minimumOrca`.
-import { Box, List, ListItem, read, set, Tree, ui } from "orca";
+// The saved requests as Orca's Tree, or, where this Orca cannot draw a Tree, as a collection
+// picker and a List of that collection's requests. Orca 1.4.248 draws "Tree is not available in
+// this version of Orca" in its place, although the plugin typings date Tree to 1.4.247, so the
+// panel asks `ui.has` instead of trusting `minimumOrca`.
+import { atom, Box, List, ListItem, read, Select, set, Stack, Text, Tree, ui } from "orca";
 import type { RequestTreeItem, WorkspaceSnapshot } from "../protocol";
 import { selectedKey } from "./state";
 
 const LABEL = "Saved requests";
+
+/** The collection the list shows, kept across panel runs; its tree key, e.g. `c:col-1`. */
+export const listedCollection = atom<string | null>("listedCollection", null, {
+  persist: "plugin",
+});
 
 export interface ListedRequest {
   readonly key: string;
@@ -14,7 +20,7 @@ export interface ListedRequest {
   readonly icon: RequestTreeItem["icon"];
 }
 
-/** Every request in the tree, in order, described by its method and the folders around it. */
+/** Every request under `items`, in order, described by its method and the folders around it. */
 export function listedRequests(
   items: readonly RequestTreeItem[],
   isRequest: (key: string) => boolean,
@@ -35,25 +41,59 @@ export function listedRequests(
   });
 }
 
-/** For Orca versions without Tree: one row per request, the chosen one marked. */
+const holds = (item: RequestTreeItem, key: string): boolean =>
+  item.key === key || (item.children ?? []).some((child) => holds(child, key));
+
+/** The collection picked in the list, else the one holding the chosen request, else the first. */
+export function shownCollection(
+  tree: readonly RequestTreeItem[],
+  picked: string | null,
+  chosenRequest: string | null,
+): RequestTreeItem | undefined {
+  return (
+    tree.find((collection) => collection.key === picked) ??
+    (chosenRequest ? tree.find((collection) => holds(collection, chosenRequest)) : undefined) ??
+    tree[0]
+  );
+}
+
+/** For Orca versions without Tree: pick a collection, then one of its requests. */
 export function requestList(snapshot: WorkspaceSnapshot) {
   const chosen = read(selectedKey);
-  const rows = listedRequests(snapshot.tree, (key) => key in snapshot.requests);
+  const collection = shownCollection(snapshot.tree, read(listedCollection), chosen);
+  if (!collection) return null;
+  const rows = listedRequests(collection.children ?? [], (key) => key in snapshot.requests);
   return (
-    <Box maxHeight={280} scroll="y">
-      <List label={LABEL}>
-        {rows.map((row) => (
-          <ListItem
-            key={row.key}
-            title={row.title}
-            description={row.description}
-            icon={row.icon}
-            current={row.key === chosen}
-            onPress={() => set(selectedKey, row.key)}
-          />
-        ))}
-      </List>
-    </Box>
+    <Stack gap="xs">
+      {snapshot.tree.length > 1 ? (
+        <Select
+          label="Collection"
+          value={collection.key}
+          options={snapshot.tree.map((c) => ({ value: c.key, label: c.label }))}
+          onChange={(key) => set(listedCollection, key)}
+        />
+      ) : null}
+      {rows.length === 0 ? (
+        <Text muted size="sm">
+          No requests in {collection.label}.
+        </Text>
+      ) : (
+        <Box maxHeight={280} scroll="y">
+          <List label={LABEL}>
+            {rows.map((row) => (
+              <ListItem
+                key={row.key}
+                title={row.title}
+                description={row.description}
+                icon={row.icon}
+                current={row.key === chosen}
+                onPress={() => set(selectedKey, row.key)}
+              />
+            ))}
+          </List>
+        </Box>
+      )}
+    </Stack>
   );
 }
 
