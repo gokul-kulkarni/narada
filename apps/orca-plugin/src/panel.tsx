@@ -14,7 +14,6 @@ import {
   Skeleton,
   Stack,
   Text,
-  Tree,
   set,
   type PanelContext,
 } from "orca";
@@ -22,6 +21,7 @@ import type { EnvironmentSummary, WorkspaceSnapshot } from "./protocol";
 import { composer, openComposer } from "./panel/composer";
 import { newRequestForm } from "./panel/new-request";
 import { requestEditor } from "./panel/request-editor";
+import { requestViewButton, savedRequests } from "./panel/request-list";
 import { responseView } from "./panel/response-view";
 import {
   environmentId,
@@ -143,16 +143,7 @@ function workspaceView(snapshot: WorkspaceSnapshot) {
       {snapshot.environments.length > 0 ? environmentPicker(snapshot) : null}
       {environment ? secretInputs(environment) : null}
       {notice}
-      <Tree
-        label="Saved requests"
-        items={snapshot.tree}
-        defaultExpanded={expandedKeys(snapshot)}
-        selected={read(selectedKey) ?? undefined}
-        maxHeight="md"
-        onSelect={({ key }) => {
-          if (snapshot.requests[key]) set(selectedKey, key);
-        }}
-      />
+      {savedRequests(snapshot, expandedKeys(snapshot))}
       <Separator />
       {request ? (
         <Stack gap="md">
@@ -188,6 +179,7 @@ export default function Panel() {
       <Row justify="between" align="center">
         <Heading level={2}>Narada</Heading>
         <Row gap="xs" align="center">
+          {state.kind === "ready" && state.snapshot.tree.length > 0 ? requestViewButton() : null}
           {state.kind === "ready" ? newRequestButton(state.snapshot) : null}
           <IconButton
             icon="refresh"

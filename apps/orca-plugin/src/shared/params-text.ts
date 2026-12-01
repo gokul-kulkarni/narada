@@ -1,7 +1,7 @@
-// Query parameters edited as text, one `key=value` per line. The panel may import only `orca` and
-// relative files, so this mirrors the parsing and encoding of @narada/core/url-params.
+// Query parameters as key/value pairs. The panel may import only `orca` and relative files, so this
+// mirrors the parsing and encoding of @narada/core/url-params.
 
-export interface ParamLine {
+export interface ParamPair {
   readonly key: string;
   readonly value: string;
 }
@@ -38,10 +38,8 @@ function splitUrl(url: string): { base: string; query: string; fragment: string 
       };
 }
 
-const formatLine = ({ key, value }: ParamLine) => (value === "" ? key : `${key}=${value}`);
-
-/** The URL's query as `key=value` lines, decoded. */
-export function formatParamLines(url: string): string {
+/** The URL's query as decoded key/value pairs, in order. */
+export function readQuery(url: string): ParamPair[] {
   return splitUrl(url)
     .query.split("&")
     .filter((pair) => pair !== "")
@@ -50,38 +48,24 @@ export function formatParamLines(url: string): string {
       return equals === -1
         ? { key: safeDecode(pair), value: "" }
         : { key: safeDecode(pair.slice(0, equals)), value: safeDecode(pair.slice(equals + 1)) };
-    })
-    .map(formatLine)
-    .join("\n");
+    });
 }
+
+const encodePair = ({ key, value }: ParamPair) =>
+  value === ""
+    ? encodeKeepingVariables(key)
+    : `${encodeKeepingVariables(key)}=${encodeKeepingVariables(value)}`;
 
 /**
- * Parses `key=value` lines, splitting at the first `=`. Blank lines and lines starting with `#` or
- * `//` are skipped, so a parameter can be switched off by commenting it out.
+ * The URL with its query replaced by `pairs`; the path and #fragment are kept. Pairs with a blank
+ * key are left out, so a half-filled row does not add a stray `=value` to the URL.
  */
-export function parseParamLines(text: string): ParamLine[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#") && !line.startsWith("//"))
-    .map((line) => {
-      const equals = line.indexOf("=");
-      return equals === -1
-        ? { key: line, value: "" }
-        : { key: line.slice(0, equals).trim(), value: line.slice(equals + 1).trim() };
-    })
-    .filter(({ key }) => key !== "");
-}
-
-/** The URL with its query replaced by the parameters in `text`; the path and #fragment are kept. */
-export function urlWithParamLines(url: string, text: string): string {
+export function urlWithParams(url: string, pairs: readonly ParamPair[]): string {
   const { base, fragment } = splitUrl(url);
-  const query = parseParamLines(text)
-    .map(({ key, value }) =>
-      value === ""
-        ? encodeKeepingVariables(key)
-        : `${encodeKeepingVariables(key)}=${encodeKeepingVariables(value)}`,
-    )
+  const query = pairs
+    .map(({ key, value }) => ({ key: key.trim(), value }))
+    .filter(({ key }) => key !== "")
+    .map(encodePair)
     .join("&");
   return `${base}${query ? `?${query}` : ""}${fragment}`;
 }

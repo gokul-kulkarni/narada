@@ -1,7 +1,7 @@
 // Panel state lives in atoms (components panels have no hooks); actions talk to the worker.
 import { atom, derived, plugin, read, set, update } from "orca";
 import type { RequestDraft, RequestSummary, ResponseSummary, WorkspaceSnapshot } from "../protocol";
-import { formatParamLines, urlWithParamLines } from "../shared/params-text";
+import { readQuery, urlWithParams, type ParamPair } from "../shared/params-text";
 
 /** Orca's ceiling for one panel request; the worker's own timeout is shorter. */
 const SEND_TIMEOUT_MS = 120_000;
@@ -24,11 +24,19 @@ export const environmentId = atom<string | null>("environmentId", null, { persis
 /** Unsent edits per request key, for this panel run. */
 export const drafts = atom<Readonly<Record<string, RequestDraft>>>("drafts", {});
 /**
- * What was last typed in the Params tab, with the URL it produced. While the URL still matches,
- * the tab shows the typed text (blank and commented-out lines included) instead of re-deriving it.
+ * One editable row of the Params tab. `id` keeps each row's inputs in place as rows come and go;
+ * a row that is not `enabled` stays on screen but is left out of the URL.
  */
-export const typedParams = atom<Readonly<Record<string, { text: string; url: string }>>>(
-  "typedParams",
+export interface ParamRow extends ParamPair {
+  readonly id: string;
+  readonly enabled: boolean;
+}
+/**
+ * The Params tab's rows as last edited, with the URL they produced. While the URL still matches,
+ * the tab shows these rows (blank ones included) instead of re-reading them from the URL.
+ */
+export const paramRows = atom<Readonly<Record<string, { rows: readonly ParamRow[]; url: string }>>>(
+  "paramRows",
   {},
 );
 /** The last outcome per request key, for this panel run. */
@@ -50,10 +58,15 @@ export const draftFor = (request: RequestSummary): RequestDraft =>
 
 export const isEdited = (request: RequestSummary): boolean => request.key in read(drafts);
 
-export function paramsTextFor(request: RequestSummary): string {
+export function paramRowsFor(request: RequestSummary): readonly ParamRow[] {
   const url = draftFor(request).url;
-  const typed = read(typedParams)[request.key];
-  return typed && typed.url === url ? typed.text : formatParamLines(url);
+  const kept = read(paramRows)[request.key];
+  if (kept && kept.url === url) return kept.rows;
+  // The URL was edited directly: read its rows again, keeping any switched-off rows below them.
+  const switchedOff = (kept?.rows ?? []).filter((row) => !row.enabled);
+  return [...readQuery(url).map((pair) => ({ ...pair, enabled: true })), ...switchedOff].map(
+    (row, index) => ({ ...row, id: `q${index}` }),
+  );
 }
 
 export const outcomeFor = (key: string): SendState => read(outcomes)[key] ?? { kind: "idle" };
@@ -75,11 +88,42 @@ export function editDraft(request: RequestSummary, change: Partial<RequestDraft>
   update(drafts, (all) => ({ ...all, [request.key]: next }));
 }
 
-/** Rewrites the URL's query from the Params tab's lines. */
-export function editParams(request: RequestSummary, text: string): void {
-  const url = urlWithParamLines(draftFor(request).url, text);
+/** Rewrites the URL's query from the Params tab's rows. */
+function setParamRows(request: RequestSummary, rows: readonly ParamRow[]): void {
+  const url = urlWithParams(
+    draftFor(request).url,
+    rows.filter((row) => row.enabled),
+  );
   editDraft(request, { url });
-  update(typedParams, (all) => ({ ...all, [request.key]: { text, url } }));
+  update(paramRows, (all) => ({ ...all, [request.key]: { rows, url } }));
+}
+
+export function editParam(
+  request: RequestSummary,
+  id: string,
+  change: Partial<Omit<ParamRow, "id">>,
+): void {
+  setParamRows(
+    request,
+    paramRowsFor(request).map((row) => (row.id === id ? { ...row, ...change } : row)),
+  );
+}
+
+let nextParamId = 0;
+
+export function addParam(request: RequestSummary): void {
+  nextParamId += 1;
+  setParamRows(request, [
+    ...paramRowsFor(request),
+    { id: `n${nextParamId}`, key: "", value: "", enabled: true },
+  ]);
+}
+
+export function removeParam(request: RequestSummary, id: string): void {
+  setParamRows(
+    request,
+    paramRowsFor(request).filter((row) => row.id !== id),
+  );
 }
 
 const without = <T>(all: Readonly<Record<string, T>>, key: string) =>
@@ -87,7 +131,7 @@ const without = <T>(all: Readonly<Record<string, T>>, key: string) =>
 
 export function resetDraft(request: RequestSummary): void {
   update(drafts, (all) => without(all, request.key));
-  update(typedParams, (all) => without(all, request.key));
+  update(paramRows, (all) => without(all, request.key));
 }
 
 const setOutcome = (key: string, outcome: SendState) =>
