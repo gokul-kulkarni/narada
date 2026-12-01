@@ -12,9 +12,9 @@
       },
       "releases": [
         {
-          "version": "0.2.2",
-          "commit": "ac2c99a09880894260b61a2d7eda13a1b964a4e4",
-          "contentHash": "5b94fb901abaf05b298eb97ddf7857237d417fcf9cca45b50708191f857a6bb0",
+          "version": "0.2.3",
+          "commit": "d6a4f815e1ad95d317cb33a869d629782aa1a02f",
+          "contentHash": "53f3cd4a459f218947698fe499a3c36d95094b0ad44a9e50ea1f305c4d07ccaf",
           "execution": "trusted-worker",
           "minimumOrca": "1.4.248",
           "name": "Narada",
