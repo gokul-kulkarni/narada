@@ -51,23 +51,72 @@ test("lists saved requests and sends the chosen one with edits", async () => {
   await view.unmount();
 });
 
-test("edits query parameters in the Params tab and keeps them in step with the URL", async () => {
+test("edits query parameters as key/value rows and keeps them in step with the URL", async () => {
   const host = mockHost({ requests: { "workspace.load": () => SNAPSHOT } });
   const view = await mount(panel, { host, persisted: { plugin: { selectedKey: KEYS.list } } });
-  const PARAMS = { label: "Query parameters, one key=value per line" };
-  assert.equal(view.valueOf(PARAMS), "limit=20");
+  const key = (n: number) => ({ label: `Parameter ${n} key` });
+  const value = (n: number) => ({ label: `Parameter ${n} value` });
+  const URL = { label: "URL" };
+  assert.equal(view.valueOf(key(1)), "limit");
+  assert.equal(view.valueOf(value(1)), "20");
 
-  await view.type(PARAMS, "limit=5\nq=red shoes\n# page=2\n", { replace: true });
-  assert.equal(view.valueOf({ label: "URL" }), "{{base}}/orders?limit=5&q=red%20shoes");
-  // The typed text stays as typed, comment and trailing new line included.
-  assert.equal(view.valueOf(PARAMS), "limit=5\nq=red shoes\n# page=2\n");
+  await view.type(value(1), "5", { replace: true });
+  assert.equal(view.valueOf(URL), "{{base}}/orders?limit=5");
 
-  await view.type({ label: "URL" }, "&sort={{order}}");
-  assert.equal(view.valueOf(PARAMS), "limit=5\nq=red shoes\nsort={{order}}");
+  // A new row stays on screen while blank, and joins the URL once it has a key.
+  await view.press({ text: "Add parameter" });
+  assert.equal(view.valueOf(key(2)), "");
+  assert.equal(view.valueOf(URL), "{{base}}/orders?limit=5");
+  await view.type(value(2), "red shoes");
+  assert.equal(view.valueOf(URL), "{{base}}/orders?limit=5");
+  await view.type(key(2), "q");
+  assert.equal(view.valueOf(URL), "{{base}}/orders?limit=5&q=red%20shoes");
+
+  // Editing the URL re-reads the rows from it.
+  await view.type(URL, "&sort={{order}}");
+  assert.equal(view.valueOf(key(3)), "sort");
+  assert.equal(view.valueOf(value(3)), "{{order}}");
+
+  await view.press({ label: "Remove parameter 1" });
+  assert.equal(view.valueOf(URL), "{{base}}/orders?q=red%20shoes&sort={{order}}");
+  assert.equal(view.valueOf(key(1)), "q");
 
   await view.press({ text: "Undo edits" });
-  assert.equal(view.valueOf(PARAMS), "limit=20");
+  assert.equal(view.valueOf(key(1)), "limit");
+  assert.equal(view.find(key(2)), null);
   assert.deepEqual(view.errors, []);
+  assert.deepEqual(view.refusals, []);
+  await view.unmount();
+});
+
+test("switches a parameter off and on with its toggle, keeping the row", async () => {
+  const host = mockHost({ requests: { "workspace.load": () => SNAPSHOT } });
+  const view = await mount(panel, { host, persisted: { plugin: { selectedKey: KEYS.list } } });
+  const URL = { label: "URL" };
+
+  await view.press({ text: "Add parameter" });
+  await view.type({ label: "Parameter 2 key" }, "page");
+  await view.type({ label: "Parameter 2 value" }, "2");
+  assert.equal(view.valueOf(URL), "{{base}}/orders?limit=20&page=2");
+
+  await view.press({ label: "Turn off parameter 1" });
+  assert.ok(view.find({ label: "Turn on parameter 1" }));
+  assert.equal(view.valueOf(URL), "{{base}}/orders?page=2");
+  assert.equal(view.find({ label: "Parameter 1 key" })?.props.value, "limit");
+
+  // A switched-off row is greyed out until it is turned back on.
+  assert.equal(view.find({ label: "Parameter 1 value" })?.props.disabled, true);
+
+  // A direct URL edit re-reads the rows but keeps the switched-off one, below them.
+  await view.type(URL, "&sort=asc");
+  assert.equal(view.find({ label: "Parameter 3 key" })?.props.value, "limit");
+  assert.ok(view.find({ label: "Turn on parameter 3" }));
+
+  await view.press({ label: "Turn on parameter 3" });
+  assert.equal(view.valueOf(URL), "{{base}}/orders?page=2&sort=asc&limit=20");
+  assert.equal(view.find({ label: "Parameter 3 value" })?.props.disabled, false);
+  assert.deepEqual(view.errors, []);
+  assert.deepEqual(view.refusals, []);
   await view.unmount();
 });
 
